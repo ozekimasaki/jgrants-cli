@@ -14,16 +14,47 @@ Qoder 用のスキルも同梱している（`skill/jgrants/`）。
 - ビルドする場合: Zig 0.17.1
 - PDF のテキスト抽出は同梱の PDFium（静的ライブラリ）で行う。外部の `pdftotext` などは不要。
 
+## インストール（mise）
+
+mise の `ubi` バックエンドでバージョン管理する。リポジトリが private のため、インストールと更新では GitHub トークンを渡す。
+
+```sh
+GITHUB_TOKEN=$(gh auth token) mise use -g "ubi:ozekimasaki/jgrants-cli[exe=jgrants]@0.2.0"
+jgrants --version   # 0.2.0
+```
+
+`~/.config/mise/config.toml` には次のように書かれる:
+
+```toml
+[tools]
+"ubi:ozekimasaki/jgrants-cli" = { version = "0.2.0", exe = "jgrants" }
+```
+
+更新: `GITHUB_TOKEN=$(gh auth token) mise upgrade ubi:ozekimasaki/jgrants-cli`
+
+`ubi` バックエンドは mise 2027.1.0 で廃止予定で、後継は `github:ozekimasaki/jgrants-cli`（書き方は同じ `[exe=jgrants]@<version>`）。
+
+アンインストール:
+
+```sh
+mise unuse -g ubi:ozekimasaki/jgrants-cli
+mise uninstall ubi:ozekimasaki/jgrants-cli@0.2.0
+```
+
+`unuse` は未使用になったインストールも prune する。設定だけ消してインストールを残すなら `--no-prune` を付ける。
+
+## ソースからビルド
+
 ```sh
 export PATH="$HOME/lab/.toolchains/zig-aarch64-macos-0.17.1:$PATH"
 zig build -Doptimize=ReleaseSafe
 zig build test          # 52 tests
 ```
 
-バイナリは `zig-out/bin/jgrants`。PATH の通った場所へ置く場合:
+バイナリは `zig-out/bin/jgrants`。ビルドしたものを直接使う場合:
 
 ```sh
-cp zig-out/bin/jgrants ~/.local/bin/
+zig-out/bin/jgrants --version
 ```
 
 ReleaseSafe のバイナリは 5,530,888 バイト、`-Dstrip=true` で 5,082,712 バイト。PDFium は静的リンクされ、実行時に `libpdfium.dylib` を要求しない（`otool -L` はシステムのフレームワークと libSystem のみ）。

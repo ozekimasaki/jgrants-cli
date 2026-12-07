@@ -1,7 +1,7 @@
 ---
 name: jgrants
 description: Search Japanese public subsidies and download their application documents with the jgrants CLI (jGrants / JST 補助金ポータル). Use when the user asks about 補助金・助成金・公募, which subsidies are 受付中 or their 締切, a 補助金番号, or wants 交付要綱・申請様式 downloaded or summarized — e.g. 「受付中の補助金を締切順に5件」「このIDの添付を取って要約」.
-compatibility: Requires the jgrants CLI (installed at ~/.local/bin/jgrants, or built from github.com/ozekimasaki/jgrants-cli with Zig 0.17.1) and network access to api.jgrants-portal.go.jp.
+compatibility: Requires the jgrants CLI (installed with mise as ubi:ozekimasaki/jgrants-cli, or built from github.com/ozekimasaki/jgrants-cli with Zig 0.17.1) and network access to api.jgrants-portal.go.jp.
 metadata:
   author: Masaki Ozeki
   homepage: https://github.com/ozekimasaki/jgrants-cli
@@ -14,9 +14,9 @@ Search the jGrants API and fetch subsidy attachments. Endpoints, field types, me
 
 ## Locate the binary
 
-`jgrants` is on PATH on this machine: `/opt/homebrew/bin/jgrants` symlinks to `~/.local/bin/jgrants`, and `~/.zshrc`/`~/.zprofile` also add `~/.local/bin`. Run the bare `jgrants`. If `command -v jgrants` fails, use in order:
+`jgrants` is installed with mise (`ubi:ozekimasaki/jgrants-cli`, version pinned in `~/.config/mise/config.toml`). The shim `~/.local/share/mise/shims/jgrants` is on PATH once `eval "$(mise activate zsh)"` has run (it is in `~/.zshrc`). Run the bare `jgrants`. If it is missing:
 
-1. `~/.local/bin/jgrants` (installed ReleaseSafe build).
+1. `GITHUB_TOKEN=$(gh auth token) mise install` — the repository is private, so the release download needs the token.
 2. A checkout: `cd ~/lab/jgrants-cli && zig build -Doptimize=ReleaseSafe`, then `~/lab/jgrants-cli/zig-out/bin/jgrants` (or `./zig-out/bin/jgrants` from that directory).
 
 ## Commands
