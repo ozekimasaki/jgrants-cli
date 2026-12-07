@@ -119,7 +119,8 @@ Official page URL: `https://www.jgrants-portal.go.jp/subsidy/{id}` — verified 
 
 ## Limits and failure modes
 
-- **Per-token JSON cap: 32 MiB** (`max_value_len`). Some detail records exceed it, fail with `ValueTooLong`, and are not saved. This is a deliberate memory bound, not an API error.
+- **Per-token JSON cap: 32 MiB** (`max_value_len`). Some detail records exceed it, fail with `ValueTooLong`, and are not saved. This is a deliberate memory bound, not an API error. When this happens, answer that the ID cannot be fetched because the body exceeds 32 MiB (`ValueTooLong`), give `https://www.jgrants-portal.go.jp/subsidy/<id>`, and do not retry or claim attachments were saved.
+- **Invocation:** `~/.local/bin/jgrants`; `~/.local/bin` is not on PATH on this machine.
 - **ZIP extraction caps:** 200 entries, 256 MiB total, 64 MiB per entry; extracted only with `--unzip`.
 - **Filenames** are sanitized (path separators/control characters → `_`) and de-duplicated; writes stay under `--out-dir`.
 - **Rate:** `export` stays between 2 and 4 requests/second (`--rate`), with exponential backoff and `Retry-After` support.
