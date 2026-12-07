@@ -96,7 +96,7 @@ pub const usage_text =
     \\GET:
     \\  --out-dir <dir>        destination directory (required)
     \\  --unzip                extract .zip attachments (size-capped)
-    \\  --markdown             convert PDFs with pdftotext when available
+    \\  --markdown             extract PDF text to .md (bundled PDFium)
     \\
     \\EXPORT:
     \\  --out-dir <dir>        destination directory (required)

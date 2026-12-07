@@ -7,13 +7,13 @@ const ratelimit = @import("ratelimit.zig");
 const sanitize = @import("sanitize.zig");
 const zipx = @import("zipx.zig");
 const timefmt = @import("timefmt.zig");
+const pdfium = @import("pdfium.zig");
 
 pub const max_list_body: usize = 64 * 1024 * 1024;
 
 pub const Flags = struct {
     unzip: bool = false,
     markdown: bool = false,
-    pdftotext: ?[]const u8 = null,
 };
 
 fn warn(w: *std.Io.Writer, comptime fmt: []const u8, a: anytype) void {
@@ -194,7 +194,7 @@ fn fetchOne(
                 return error.NoResults;
             }
             errdefer outcome.deinit();
-            try postProcess(alloc, io, dir, real, &outcome, flags, errw);
+            try postProcess(io, dir, real, &outcome, flags, errw);
             try detail.writeManifest(io, alloc, dir, .{ .id = id, .url = url }, outcome.meta, outcome.attachments);
             return outcome;
         }
@@ -235,8 +235,62 @@ fn uniqueDirName(alloc: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, base: []
     return candidate;
 }
 
-fn postProcess(
+fn markdownName(alloc: std.mem.Allocator, file: []const u8) ![]u8 {
+    if (file.len > 4 and std.ascii.eqlIgnoreCase(file[file.len - 4 ..], ".pdf"))
+        return std.fmt.allocPrint(alloc, "{s}.md", .{file[0 .. file.len - 4]});
+    return std.fmt.allocPrint(alloc, "{s}.md", .{file});
+}
+
+/// Extract the PDF text layer with the bundled PDFium. A PDF without a text
+/// layer is not an error: it gets the explicit note 本文なし（画像PDF）.
+fn writeMarkdown(
     alloc: std.mem.Allocator,
+    io: std.Io,
+    dir: std.Io.Dir,
+    dir_abs: []const u8,
+    att: *detail.Attachment,
+    errw: *std.Io.Writer,
+) !void {
+    const a = alloc;
+    const bytes = dir.readFileAlloc(io, att.file, a, .limited(pdfium.max_pdf_bytes)) catch |e| {
+        att.note = try std.fmt.allocPrint(a, "markdown failed: {s}", .{@errorName(e)});
+        warn(errw, "markdown failed for {s}: {s}", .{ att.file, @errorName(e) });
+        return;
+    };
+    defer a.free(bytes);
+
+    const extracted = pdfium.extract(a, bytes) catch |e| {
+        att.note = try std.fmt.allocPrint(a, "markdown failed: {s}", .{@errorName(e)});
+        warn(errw, "markdown failed for {s}: {s}", .{ att.file, @errorName(e) });
+        return;
+    };
+    if (extracted) |ex| {
+        defer a.free(ex.text);
+        const md_name = try markdownName(a, att.file);
+        const out_path = try sanitize.safeJoin(a, dir_abs, md_name);
+        var f = std.Io.Dir.cwd().createFile(io, out_path, .{ .truncate = true }) catch |e| {
+            att.note = try std.fmt.allocPrint(a, "markdown failed: {s}", .{@errorName(e)});
+            warn(errw, "markdown failed for {s}: {s}", .{ att.file, @errorName(e) });
+            return;
+        };
+        f.writeStreamingAll(io, ex.text) catch |e| {
+            f.close(io);
+            std.Io.Dir.cwd().deleteFile(io, out_path) catch {};
+            att.note = try std.fmt.allocPrint(a, "markdown failed: {s}", .{@errorName(e)});
+            warn(errw, "markdown failed for {s}: {s}", .{ att.file, @errorName(e) });
+            return;
+        };
+        f.close(io);
+        att.note = try std.fmt.allocPrint(a, "markdown: {s} ({d} chars, {d} pages)", .{
+            md_name, ex.utf16_units, ex.pages_with_text,
+        });
+    } else {
+        att.note = try a.dupe(u8, "本文なし（画像PDF）");
+        warn(errw, "no text layer in {s} (image-only PDF); .md not written", .{att.file});
+    }
+}
+
+fn postProcess(
     io: std.Io,
     dir: std.Io.Dir,
     dir_abs: []const u8,
@@ -265,56 +319,9 @@ fn postProcess(
         }
 
         if (flags.markdown and isPdf(io, dir, att.file)) {
-            if (flags.pdftotext) |tool| {
-                const md_name = try std.fmt.allocPrint(a, "{s}.md", .{att.file});
-                const in_path = try sanitize.safeJoin(a, dir_abs, att.file);
-                const out_path = try sanitize.safeJoin(a, dir_abs, md_name);
-                const res = std.process.run(alloc, io, .{
-                    .argv = &.{ tool, "-layout", in_path, out_path },
-                    .stdout_limit = .limited(1 << 20),
-                    .stderr_limit = .limited(1 << 20),
-                }) catch |e| {
-                    att.note = try std.fmt.allocPrint(a, "markdown failed: {s}", .{@errorName(e)});
-                    warn(errw, "markdown failed for {s}: {s}", .{ att.file, @errorName(e) });
-                    continue;
-                };
-                defer alloc.free(res.stdout);
-                defer alloc.free(res.stderr);
-                switch (res.term) {
-                    .exited => |code| {
-                        if (code == 0) {
-                            att.note = try std.fmt.allocPrint(a, "markdown: {s}", .{md_name});
-                        } else {
-                            att.note = try std.fmt.allocPrint(a, "markdown failed: pdftotext exit {d}", .{code});
-                            warn(errw, "pdftotext exited {d} for {s}", .{ code, att.file });
-                        }
-                    },
-                    else => {
-                        att.note = try std.fmt.allocPrint(a, "markdown failed: pdftotext terminated abnormally", .{});
-                        warn(errw, "pdftotext terminated abnormally for {s}", .{att.file});
-                    },
-                }
-            } else {
-                att.note = try a.dupe(u8, "markdown unsupported: pdftotext not found");
-            }
+            try writeMarkdown(a, io, dir, dir_abs, att, errw);
         }
     }
-}
-
-fn findInPath(io: std.Io, alloc: std.mem.Allocator, name: []const u8) ?[]u8 {
-    const path_c = std.c.getenv("PATH") orelse return null;
-    const path = std.mem.span(path_c);
-    var it = std.mem.splitScalar(u8, path, ':');
-    while (it.next()) |part| {
-        if (part.len == 0) continue;
-        const full = std.fs.path.join(alloc, &.{ part, name }) catch continue;
-        if (std.Io.Dir.cwd().access(io, full, .{})) |_| {
-            return full;
-        } else |_| {
-            alloc.free(full);
-        }
-    }
-    return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -331,13 +338,7 @@ pub fn runGet(
     const out_abs = try ensureDir(io, alloc, opts.out_dir);
     defer alloc.free(out_abs);
 
-    const pdftotext = if (opts.markdown) findInPath(io, alloc, "pdftotext") else null;
-    defer if (pdftotext) |p| alloc.free(p);
-    if (opts.markdown and pdftotext == null) {
-        warn(errw, "markdown requested but pdftotext was not found; raw PDFs will be kept and manifest notes the limitation", .{});
-    }
-
-    const flags = Flags{ .unzip = opts.unzip, .markdown = opts.markdown, .pdftotext = pdftotext };
+    const flags = Flags{ .unzip = opts.unzip, .markdown = opts.markdown };
     var outcome = fetchOne(alloc, io, client, pacing, opts.id, out_abs, flags, errw) catch |e| switch (e) {
         error.NoResults => {
             warn(errw, "no subsidy found for id '{s}' (HTTP 200 with an empty result array)", .{opts.id});
@@ -550,4 +551,31 @@ pub fn runExport(
     warn(errw, "export finished: {d} fetched, {d} skipped, {d} failed in {d} ms", .{ fetched, ctx.skipped, failed, elapsed_ms });
 
     if (failed > 0) return error.PartialFailure;
+}
+
+test "image-only PDF gets the explicit note and no .md" {
+    const a = std.testing.allocator;
+    const blank_pdf = @embedFile("testdata/blank.pdf");
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    var f = try tmp.dir.createFile(std.testing.io, "blank.pdf", .{ .truncate = true });
+    try f.writeStreamingAll(std.testing.io, blank_pdf);
+    f.close(std.testing.io);
+
+    var att = detail.Attachment{
+        .field = "application_form",
+        .name = "blank.pdf",
+        .file = "blank.pdf",
+        .bytes = blank_pdf.len,
+        .sha256_hex = "",
+    };
+    var buf: [256]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+
+    try writeMarkdown(a, std.testing.io, tmp.dir, "/tmp", &att, &w);
+    defer a.free(att.note.?);
+
+    try std.testing.expectEqualStrings("本文なし（画像PDF）", att.note.?);
+    try std.testing.expectError(error.FileNotFound, tmp.dir.access(std.testing.io, "blank.md", .{}));
 }

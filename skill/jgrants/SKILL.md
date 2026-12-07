@@ -67,7 +67,7 @@ Try in order; use the first that works:
 1. **Never invent values.** Amounts, deadlines and subsidy numbers must be exactly the API values. If a field is missing or `0`, say so; do not fill it from memory or from a web summary.
 2. **UTC → JST for display.** Use `--tz Asia/Tokyo` and mark times as JST (e.g. `2026-12-28T17:00:00+09:00`).
 3. **Zero results are normal.** The API returns HTTP 200 with an empty `result` array for a keyword with no matches *and* for a nonexistent ID. Report "0件" / "該当なし"; never call it an API error.
-4. **Attachments: download first, read only what is needed.** `manifest.json` already holds the detail HTML. Summarize from it; never paste whole documents into the reply. `--markdown` converts PDFs only when `pdftotext` is installed — it is not on this machine, and `pdftoppm`/pypdf/PyMuPDF are absent too. **Do not run `pip`, create a venv, `brew install`, or any other installer for a lookup.** When extraction is unavailable, summarize from the detail HTML and say the PDFs were saved but not parsed.
+4. **Attachments: download first, read only what is needed.** `manifest.json` already holds the detail HTML. `--markdown` extracts each PDF's text layer with the bundled PDFium and writes `<name>.md` next to the PDF; read those `.md` files and never paste whole documents into the reply. A PDF whose manifest `note` is `本文なし（画像PDF）` has no text layer: say so and do not summarize it. Extraction is built in; do not run `pip`, `brew install`, or any other installer.
 5. **Cite the subsidy number and official page.** Every subsidy answer includes its `name` and a URL: `meta.front_subsidy_detail_page_url` from `manifest.json` when present, otherwise `https://www.jgrants-portal.go.jp/subsidy/<id>`. Do not use another URL shape.
 6. **A few records are too large.** A per-token 32 MiB cap rejects very large detail records (e.g. `a0WJ200000CDXEmMAP`, 66 MB body) with `ValueTooLong`. Return exactly this: 「このIDは本文が約66MBで32MiBの上限を超えるため取得できません（ValueTooLong）。公式ページで確認してください」 followed by `https://www.jgrants-portal.go.jp/subsidy/<id>`. Do not retry, do not claim attachments were saved.
 7. **No paging.** The API returns every match in one response (135 for `補助金` on 2026-12-07; the count changes over time). Take the first N locally; don't loop pages.
@@ -82,6 +82,6 @@ Try in order; use the first that works:
 **「このIDの添付を取って要約」**
 
 1. `~/.local/bin/jgrants get <id> --out-dir /tmp/jgrants/<id> --markdown` (use the binary found above).
-2. Read `manifest.json` (title, detail, meta, attachments). Summarize from the detail HTML; do not try to parse PDFs when `pdftotext` is absent.
-3. Summarize purpose, eligibility, amount and deadline as stated in the detail, and list the saved files with a note that PDFs were not parsed. Include the official URL.
+2. Read `manifest.json` (title, detail, meta, attachments) and the `<name>.md` files that `get` wrote next to the PDFs.
+3. Summarize purpose, eligibility, amount and deadline from the detail HTML and the extracted `.md` text. List the saved files; for a PDF noted `本文なし（画像PDF）`, say it has no text layer and leave it out of the summary. Include the official URL.
 4. `manifest.json` has the `id` but no `name` (補助金番号). When the answer needs the number, run `search --keyword <a distinctive word from the title> --acceptance 1 -f jsonl` and match the record whose `id` equals it; if no record matches, quote the `id` and say the number was not found.

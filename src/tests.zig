@@ -10,6 +10,7 @@ test {
     _ = @import("cmd.zig");
     _ = @import("detail.zig");
     _ = @import("output.zig");
+    _ = @import("pdfium.zig");
     _ = @import("ratelimit.zig");
     _ = @import("sanitize.zig");
     _ = @import("timefmt.zig");

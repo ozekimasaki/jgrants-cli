@@ -1,0 +1,32 @@
+jgrants bundles a static build of PDFium for PDF text extraction.
+
+PDFium
+  Copyright 2014 The PDFium Authors
+  BSD-3-Clause — see LICENSE
+  https://pdfium.googlesource.com/pdfium/
+
+The bundled lib/libpdfium.a is built from PDFium chromium branch 8085 by
+libviprs/libviprs-dep (release pdfium-8085). The libviprs-dep packaging is
+MIT-licensed — see licenses/libviprs-dep-MIT.txt. jgrants links the static
+archive into its executable; it is not a separate runtime dependency.
+
+Third-party components included in the static archive, with license texts in
+licenses/:
+
+  abseil            Apache-2.0        licenses/abseil.txt
+  AGG               MIT               licenses/agg23.txt
+  dragonbox         Apache-2.0/Boost  licenses/dragonbox-*.txt
+  fast_float        Apache-2.0/MIT    licenses/fast_float.txt
+  freetype          FTL/GPLv2         licenses/freetype.txt
+  harfbuzz          MIT               licenses/harfbuzz.txt
+  highway           Apache-2.0        licenses/highway.txt
+  ICU               Unicode-3.0       licenses/icu.txt
+  lcms              MIT               licenses/lcms.txt
+  libjpeg-turbo     IJG/BSD/zlib      licenses/libjpeg_turbo.*
+  libpng            libpng-2.0        licenses/libpng.txt
+  OpenJPEG          BSD-2-Clause      licenses/libopenjpeg.txt
+  simdutf           MIT/Apache-2.0    licenses/simdutf.txt
+  zlib              Zlib              licenses/zlib.txt
+  LLVM libc         Apache-2.0/MIT    licenses/llvm-libc.txt
+
+Full texts are in vendor/pdfium/licenses/.

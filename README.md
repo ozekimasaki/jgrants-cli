@@ -12,11 +12,12 @@ Qoder 用のスキルも同梱している（`skill/jgrants/`）。
 
 - macOS 15 以降（arm64）
 - ビルドする場合: Zig 0.17.1
+- PDF のテキスト抽出は同梱の PDFium（静的ライブラリ）で行う。外部の `pdftotext` などは不要。
 
 ```sh
 export PATH="$HOME/lab/.toolchains/zig-aarch64-macos-0.17.1:$PATH"
 zig build -Doptimize=ReleaseSafe
-zig build test          # 38 tests
+zig build test          # 43 tests
 ```
 
 バイナリは `zig-out/bin/jgrants`。PATH の通った場所へ置く場合:
@@ -24,6 +25,8 @@ zig build test          # 38 tests
 ```sh
 cp zig-out/bin/jgrants ~/.local/bin/
 ```
+
+ReleaseSafe のバイナリは 5,530,888 バイト、`-Dstrip=true` で 5,082,712 バイト。PDFium は静的リンクされ、実行時に `libpdfium.dylib` を要求しない（`otool -L` はシステムのフレームワークと libSystem のみ）。
 
 ## 使い方
 
@@ -62,7 +65,7 @@ jgrants export --keyword DX --acceptance 1 --out-dir ./out --jobs 4 --rate 3 --r
 - `meta`（用途・業種・従業員数・地域・実施機関・`front_subsidy_detail_page_url`・`subsidy_max_limit`）
 - `attachments[]`（`field`、`name`、`file`、`bytes`、`sha256`）
 
-`export` はさらに `list.jsonl`（検索結果そのもの）を書く。`--resume` は `manifest.json` が `complete` の ID をスキップする。`--markdown` は `pdftotext` がある場合だけ PDF をテキスト化する（この環境には無いため、その旨の注記が manifest に入る）。`--unzip` は ZIP を展開する（200 エントリ / 合計 256 MiB / 1 エントリ 64 MiB の上限）。
+`export` はさらに `list.jsonl`（検索結果そのもの）を書く。`--resume` は `manifest.json` が `complete` の ID をスキップする。`--markdown` は各 PDF のテキスト層を同梱の PDFium で抽出し、`<名前>.md` を PDF の隣に書く。テキスト層が無い画像 PDF・スキャン PDF は `.md` を書かず、manifest の `note` に `本文なし（画像PDF）` と記録する。`--unzip` は ZIP を展開する（200 エントリ / 合計 256 MiB / 1 エントリ 64 MiB の上限）。
 
 ファイル名はパス区切りや制御文字を `_` に置換し、重複には連番を付ける。出力先ディレクトリの外へは書かない。
 
@@ -91,7 +94,7 @@ jgrants export --keyword DX --acceptance 1 --out-dir ./out --jobs 4 --rate 3 --r
 
 - JSON の 1 トークンあたり 32 MiB の上限を設けている（メモリ保護のため）。これを超える詳細は `ValueTooLong` で失敗する。実測では `a0WJ200000CDXEmMAP` の本文が 66 MB、Base64 添付が 38.8 MB あり、この ID は取得できない。
 - `export` のレートは 2〜4 req/s（既定 3）。バックオフと `Retry-After` に対応する。
-- PDF のテキスト化は外部の `pdftotext` に依存する。Excel・Word などはそのまま保存する。
+- PDF のテキスト抽出は同梱の PDFium（静的リンク）で行う。画像 PDF・スキャン PDF にはテキスト層が無いため抽出できず、`本文なし（画像PDF）` と明示して要約しない。Excel・Word などはそのまま保存する。
 
 ## Qoder スキル
 
@@ -114,6 +117,7 @@ src/args.zig      引数解析（I/O なし）
 src/api.zig       HTTP クライアント、検索 JSON の型付きパース
 src/detail.zig    詳細ストリーミング、添付の Base64 デコード、manifest
 src/cmd.zig       search / get / export
+src/pdfium.zig    PDF 本文抽出（PDFium C API、UTF-16LE→UTF-8）
 src/output.zig    json / jsonl / csv / table
 src/b64.zig       ストリーミング Base64
 src/zipx.zig      ZIP 展開（上限付き）
@@ -121,8 +125,11 @@ src/ratelimit.zig レート制限・バックオフ
 src/sanitize.zig  ファイル名・パスの安全化
 src/timefmt.zig   RFC 3339 の解析とタイムゾーン変換
 src/tests.zig     テスト集約
+vendor/pdfium/    静的 libpdfium.a、ライセンス、出所の記録
 ```
 
 ## ライセンス
 
-定めていない。
+このリポジトリ自体のライセンスは定めていない。
+
+同梱する PDFium は BSD-3-Clause（Copyright 2014 The PDFium Authors）。全文は `vendor/pdfium/LICENSE`、依存コンポーネント（ICU、freetype、harfbuzz、libjpeg-turbo、libpng、OpenJPEG、lcms、zlib など）のライセンスは `vendor/pdfium/licenses/`、帰属の要約は `vendor/pdfium/NOTICE` に置く。静的アーカイブの出所・ビルド条件・ハッシュは `vendor/pdfium/README.md` に記録している。

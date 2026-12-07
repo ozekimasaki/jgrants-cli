@@ -98,9 +98,10 @@ Official page URL: `https://www.jgrants-portal.go.jp/subsidy/{id}` — verified 
 <out-dir>/<id>/
   manifest.json
   <sanitized attachment filenames>
+  <name>.md          (with --markdown, only when the PDF has a text layer)
 ```
 
-`manifest.json` keys: `status` (`complete`), `id`, `url` (detail API URL), `fetched_at`, `title`, `detail` (HTML), `meta` (`use_purpose`, `industry`, `target_number_of_employees`, `target_area_search`, `institution_name`, `front_subsidy_detail_page_url`, `subsidy_max_limit`), `attachments[]` (`field`, `name`, `file`, `bytes`, `sha256`).
+`manifest.json` keys: `status` (`complete`), `id`, `url` (detail API URL), `fetched_at`, `title`, `detail` (HTML), `meta` (`use_purpose`, `industry`, `target_number_of_employees`, `target_area_search`, `institution_name`, `front_subsidy_detail_page_url`, `subsidy_max_limit`), `attachments[]` (`field`, `name`, `file`, `bytes`, `sha256`, optional `note`).
 
 `export` writes the same per-ID directories plus `list.jsonl` (the search records).
 
@@ -117,10 +118,27 @@ Official page URL: `https://www.jgrants-portal.go.jp/subsidy/{id}` — verified 
 | `export --resume` on the same directory | 0 fetched, 8 skipped, 1 failed (ValueTooLong) in 7.8 s |
 | largest detail seen | 66,324,695 bytes; one Base64 token of 38,791,324 chars (`a0WJ200000CDXEmMAP`) |
 
+### PDF text extraction (`get --markdown`)
+
+PDFium (static, chromium branch 8085) extracts the text layer with the six-call C API; text arrives as UTF-16LE and is converted to UTF-8. Measured on `a0WJ20000087jeOMAQ` (2026-12-07):
+
+| File | Pages | Extracted chars (UTF-16 units) | `.md` bytes |
+| --- | --- | --- | --- |
+| 実施要綱.pdf | 1 | 825 | 2,257 |
+| 補助金交付要綱.pdf | 10 | 8,107 | 22,440 |
+| 仕入控除税額報告の手引き…pdf | 26 | 13,195 | 29,103 |
+
+- The `attachments[].note` becomes `markdown: <name>.md (<chars> chars, <pages> pages)`.
+- An image-only/scanned PDF has no text layer: no `.md` is written, the note is `本文なし（画像PDF）`, and stderr says `no text layer in <file> (image-only PDF)`.
+- A PDF that fails to load or extract gets `markdown failed: <error>`; the raw PDF is kept.
+- No external `pdftotext`, pypdf, or installer is involved.
+
 ## Limits and failure modes
 
 - **Per-token JSON cap: 32 MiB** (`max_value_len`). Some detail records exceed it, fail with `ValueTooLong`, and are not saved. This is a deliberate memory bound, not an API error. When this happens, answer that the ID cannot be fetched because the body exceeds 32 MiB (`ValueTooLong`), give `https://www.jgrants-portal.go.jp/subsidy/<id>`, and do not retry or claim attachments were saved.
 - **Invocation:** `~/.local/bin/jgrants`; `~/.local/bin` is not on PATH on this machine.
+- **PDFs without a text layer:** image-only and scanned PDFs extract zero characters. They are not summarized and get the explicit note `本文なし（画像PDF）`; only the raw PDF is saved.
+- **Binary size:** ReleaseSafe 5,530,888 bytes, stripped 5,082,712 bytes. PDFium is statically linked (`vendor/pdfium/lib/libpdfium.a`, 16,785,640 bytes after `strip -S`); `otool -L` shows only system frameworks and libSystem.
 - **ZIP extraction caps:** 200 entries, 256 MiB total, 64 MiB per entry; extracted only with `--unzip`.
 - **Filenames** are sanitized (path separators/control characters → `_`) and de-duplicated; writes stay under `--out-dir`.
 - **Rate:** `export` stays between 2 and 4 requests/second (`--rate`), with exponential backoff and `Retry-After` support.
@@ -128,4 +146,4 @@ Official page URL: `https://www.jgrants-portal.go.jp/subsidy/{id}` — verified 
 
 ## Toolchain
 
-Built with Zig 0.17.1 against the macOS SDK, minimum macOS 15.0. `zig build`, `zig build test` (38 tests), `zig build -Doptimize=ReleaseSafe`.
+Built with Zig 0.17.1 against the macOS SDK, minimum macOS 15.0. `zig build`, `zig build test` (43 tests), `zig build -Doptimize=ReleaseSafe [-Dstrip=true]`. PDFium is vendored as a static archive and linked with libc++ and the CoreFoundation/CoreGraphics/Foundation/AppKit frameworks; the build does not need network access or `pdftotext`.
