@@ -40,13 +40,22 @@ fn appendParam(alloc: std.mem.Allocator, out: *std.ArrayList(u8), name: []const 
     try appendEncoded(alloc, out, v);
 }
 
+/// The list endpoint requires `sort`/`order` and rejects anything other than
+/// `acceptance_end_datetime` or `acceptance_start_datetime` with HTTP 400.
+/// Ordering is applied in the CLI, so any other requested field is sent as
+/// `acceptance_end_datetime` and re-sorted locally.
+fn apiSortValue(sort: []const u8) []const u8 {
+    if (std.mem.eql(u8, sort, "acceptance_start_datetime")) return "acceptance_start_datetime";
+    return "acceptance_end_datetime";
+}
+
 pub fn searchUrl(alloc: std.mem.Allocator, p: args.SearchArgs) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(alloc);
     try out.appendSlice(alloc, base_url ++ "/v1/public/subsidies?keyword=");
     try appendEncoded(alloc, &out, p.keyword);
     try out.appendSlice(alloc, "&sort=");
-    try appendEncoded(alloc, &out, p.sort);
+    try appendEncoded(alloc, &out, apiSortValue(p.sort));
     try out.appendSlice(alloc, "&order=");
     try appendEncoded(alloc, &out, p.order);
     try out.appendSlice(alloc, "&acceptance=");
@@ -147,7 +156,7 @@ pub const Client = struct {
             .response_writer = &aw.writer,
             .extra_headers = &.{
                 .{ .name = "accept", .value = "application/json" },
-                .{ .name = "user-agent", .value = "jgrants-cli/0.1.0" },
+                .{ .name = "user-agent", .value = "jgrants-cli/0.2.0" },
             },
         }) catch return error.Network;
         if (aw.written().len > max) return error.BodyTooLarge;
@@ -171,7 +180,7 @@ pub const Client = struct {
             .redirect_behavior = .not_allowed,
             .extra_headers = &.{
                 .{ .name = "accept", .value = "application/json" },
-                .{ .name = "user-agent", .value = "jgrants-cli/0.1.0" },
+                .{ .name = "user-agent", .value = "jgrants-cli/0.2.0" },
             },
         }) catch return error.Network;
         defer req.deinit();
@@ -263,6 +272,17 @@ test "optional filters are appended" {
     try std.testing.expect(std.mem.indexOf(u8, url, "&acceptance=0") != null);
     try std.testing.expect(std.mem.indexOf(u8, url, "&target_area_search=%E6%9D%B1%E4%BA%AC%E9%83%BD") != null);
     try std.testing.expect(std.mem.indexOf(u8, url, "&institution_name=A%26B") != null);
+}
+
+test "only API-accepted sort fields are sent; the rest map to the default" {
+    const a = std.testing.allocator;
+    const mapped = try searchUrl(a, .{ .keyword = "IT", .acceptance = 1, .sort = "subsidy_max_limit" });
+    defer a.free(mapped);
+    try std.testing.expect(std.mem.indexOf(u8, mapped, "&sort=acceptance_end_datetime&order=ASC") != null);
+
+    const start = try searchUrl(a, .{ .keyword = "IT", .acceptance = 1, .sort = "acceptance_start_datetime", .order = "DESC" });
+    defer a.free(start);
+    try std.testing.expect(std.mem.indexOf(u8, start, "&sort=acceptance_start_datetime&order=DESC") != null);
 }
 
 test "list parser handles empty and populated responses" {

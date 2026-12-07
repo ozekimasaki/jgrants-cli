@@ -13,6 +13,7 @@ test {
     _ = @import("pdfium.zig");
     _ = @import("ratelimit.zig");
     _ = @import("sanitize.zig");
+    _ = @import("sort.zig");
     _ = @import("timefmt.zig");
     _ = @import("zipx.zig");
 }

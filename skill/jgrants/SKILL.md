@@ -14,13 +14,10 @@ Search the jGrants API and fetch subsidy attachments. Endpoints, field types, me
 
 ## Locate the binary
 
-**On this machine `~/.local/bin` is not on PATH.** Unless `command -v jgrants` succeeds, run every command below as `~/.local/bin/jgrants ...`, not bare `jgrants`.
+`jgrants` is on PATH on this machine: `/opt/homebrew/bin/jgrants` symlinks to `~/.local/bin/jgrants`, and `~/.zshrc`/`~/.zprofile` also add `~/.local/bin`. Run the bare `jgrants`. If `command -v jgrants` fails, use in order:
 
-Try in order; use the first that works:
-
-1. `jgrants` if it is on PATH (`command -v jgrants`).
-2. The default here: `~/.local/bin/jgrants` (installed ReleaseSafe build). Use this full path.
-3. A checkout: `cd ~/lab/jgrants-cli && zig build -Doptimize=ReleaseSafe`, then `~/lab/jgrants-cli/zig-out/bin/jgrants` (or `./zig-out/bin/jgrants` from that directory).
+1. `~/.local/bin/jgrants` (installed ReleaseSafe build).
+2. A checkout: `cd ~/lab/jgrants-cli && zig build -Doptimize=ReleaseSafe`, then `~/lab/jgrants-cli/zig-out/bin/jgrants` (or `./zig-out/bin/jgrants` from that directory).
 
 ## Commands
 
@@ -33,15 +30,16 @@ Try in order; use the first that works:
 | Download one subsidy's attachments | `jgrants get <id> --out-dir <dir> [--markdown] [--unzip]` |
 | Bulk download a keyword's results | `jgrants export --keyword <kw> --acceptance 1 --out-dir <dir> --jobs 4 --rate 3 [--resume]` |
 
-`get` writes `<out-dir>/<id>/<attachments>` plus `manifest.json` (title, detail HTML, meta, attachment SHA-256). `export` additionally writes `list.jsonl` (the search records) and one directory per ID. The table writes bare `jgrants`; on this machine prefix it with `~/.local/bin/` unless `command -v jgrants` succeeds.
+`get` writes `<out-dir>/<id>/<attachments>` plus `manifest.json` (title, detail HTML, meta, attachment SHA-256). `export` additionally writes `list.jsonl` (the search records) and one directory per ID.
 
 ## Argument mapping (Japanese request → flag)
 
 | Request | Flag |
 | --- | --- |
 | 受付中 / 募集中 / 今申し込める | `--acceptance 1` (required; `0` = closed) |
-| 締切が近い順 / 締切順 | `--sort acceptance_end_datetime --order ASC` |
-| 締切が遅い順 | `--order DESC` |
+| 締切が近い順 / 締切順 | `--sort acceptance_end_datetime --order ASC` (sorted by the CLI; null deadlines last) |
+| 締切が遅い順 | `--sort acceptance_end_datetime --order DESC` |
+| 上限額が大きい順 | `--sort subsidy_max_limit --order DESC` |
 | 5件 / 10件 | fetch all, then take the first N (`head -n 5`) |
 | 東京都 / 全国 | `--area 東京都` / `--area 全国` |
 | 業種 | `--industry <API value>`, e.g. `医療、福祉` |
@@ -71,6 +69,7 @@ Try in order; use the first that works:
 5. **Cite the subsidy number and official page.** Every subsidy answer includes its `name` and a URL: `meta.front_subsidy_detail_page_url` from `manifest.json` when present, otherwise `https://www.jgrants-portal.go.jp/subsidy/<id>`. Do not use another URL shape.
 6. **A few records are too large.** A per-token 32 MiB cap rejects very large detail records (e.g. `a0WJ200000CDXEmMAP`, 66 MB body) with `ValueTooLong`. Return exactly this: 「このIDは本文が約66MBで32MiBの上限を超えるため取得できません（ValueTooLong）。公式ページで確認してください」 followed by `https://www.jgrants-portal.go.jp/subsidy/<id>`. Do not retry, do not claim attachments were saved.
 7. **No paging.** The API returns every match in one response (135 for `補助金` on 2026-12-07; the count changes over time). Take the first N locally; don't loop pages.
+8. **Sorting happens in the CLI.** The endpoint ignores `sort`/`order` and rejects any field except the two datetime fields with HTTP 400, so the CLI fetches every match and sorts locally. `--sort` accepts `id`, `title`, `name`, `institution_name`, `acceptance_start_datetime`, `acceptance_end_datetime`, `subsidy_max_limit`, `target_area_search`, `target_number_of_employees`; anything else exits 2. Null/empty/unparseable values sort last in both directions, and ties break by `id` ascending.
 
 ## Workflows
 
@@ -81,7 +80,7 @@ Try in order; use the first that works:
 
 **「このIDの添付を取って要約」**
 
-1. `~/.local/bin/jgrants get <id> --out-dir /tmp/jgrants/<id> --markdown` (use the binary found above).
+1. `jgrants get <id> --out-dir /tmp/jgrants/<id> --markdown` (or the full path from "Locate the binary" if `jgrants` is missing).
 2. Read `manifest.json` (title, detail, meta, attachments) and the `<name>.md` files that `get` wrote next to the PDFs.
 3. Summarize purpose, eligibility, amount and deadline from the detail HTML and the extracted `.md` text. List the saved files; for a PDF noted `本文なし（画像PDF）`, say it has no text layer and leave it out of the summary. Include the official URL.
 4. `manifest.json` has the `id` but no `name` (補助金番号). When the answer needs the number, run `search --keyword <a distinctive word from the title> --acceptance 1 -f jsonl` and match the record whose `id` equals it; if no record matches, quote the `id` and say the number was not found.

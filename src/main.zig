@@ -14,7 +14,7 @@ const api = @import("api.zig");
 const cmd = @import("cmd.zig");
 const ratelimit = @import("ratelimit.zig");
 
-pub const version = "0.1.0";
+pub const version = "0.2.0";
 
 pub fn main(init: std.process.Init) void {
     var out_buf: [65536]u8 = undefined;

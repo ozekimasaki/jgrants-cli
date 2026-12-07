@@ -3,6 +3,7 @@
 
 const std = @import("std");
 const output = @import("output.zig");
+const sorting = @import("sort.zig");
 const timefmt = @import("timefmt.zig");
 
 pub const Diag = struct {
@@ -29,6 +30,7 @@ pub const SearchArgs = struct {
     keyword: []const u8,
     acceptance: u1,
     sort: []const u8 = "acceptance_end_datetime",
+    sort_field: sorting.Field = .acceptance_end_datetime,
     order: []const u8 = "ASC",
     use_purpose: ?[]const u8 = null,
     industry: ?[]const u8 = null,
@@ -83,8 +85,12 @@ pub const usage_text =
     \\SEARCH:
     \\  -k, --keyword <kw>     2..255 characters (required)
     \\  --acceptance <0|1>     0 = closed, 1 = accepting (required by the API)
-    \\  --sort <field>         default acceptance_end_datetime
-    \\  --order <ASC|DESC>     default ASC
+    \\  --sort <field>         sort after fetch (default acceptance_end_datetime)
+    \\  --order <ASC|DESC>     sort direction (default ASC); null values sort last
+    \\                         fields: id title name institution_name
+    \\                         acceptance_start_datetime acceptance_end_datetime
+    \\                         subsidy_max_limit target_area_search
+    \\                         target_number_of_employees
     \\  --use-purpose <v>      use_purpose filter
     \\  --industry <v>         industry filter
     \\  --employees <v>        target_number_of_employees filter
@@ -290,11 +296,16 @@ fn finishSearch(raw: RawSearch, diag: *Diag) ParseError!SearchArgs {
     }
 
     var sort: []const u8 = "acceptance_end_datetime";
+    var sort_field: sorting.Field = .acceptance_end_datetime;
     if (raw.sort) |s| {
         if (s.len == 0 or s.len > 64) {
             diag.set("--sort must be 1..64 bytes", .{});
             return error.InvalidArguments;
         }
+        sort_field = sorting.fieldFromName(s) orelse {
+            diag.set("unsupported --sort '{s}' (sorting happens in the CLI; supported: {s})", .{ s, sorting.field_names });
+            return error.InvalidArguments;
+        };
         sort = s;
     }
 
@@ -302,6 +313,7 @@ fn finishSearch(raw: RawSearch, diag: *Diag) ParseError!SearchArgs {
         .keyword = keyword,
         .acceptance = acceptance,
         .sort = sort,
+        .sort_field = sort_field,
         .order = order,
         .use_purpose = raw.use_purpose,
         .industry = raw.industry,
@@ -460,9 +472,24 @@ test "valid search parses with defaults" {
             try std.testing.expectEqualStrings("事業", s.keyword);
             try std.testing.expectEqual(@as(u1, 1), s.acceptance);
             try std.testing.expectEqualStrings("acceptance_end_datetime", s.sort);
+            try std.testing.expectEqual(sorting.Field.acceptance_end_datetime, s.sort_field);
             try std.testing.expectEqualStrings("ASC", s.order);
             try std.testing.expectEqual(output.Format.csv, s.format);
             try std.testing.expectEqual(@as(i32, 32400), s.tz);
+        },
+        else => return error.TestUnexpectedResult,
+    }
+}
+
+test "sort field is validated against supported names" {
+    try expectDiag(&.{ "search", "--keyword", "IT", "--acceptance", "1", "--sort", "bogus" }, "unsupported --sort");
+    try expectDiag(&.{ "search", "--keyword", "IT", "--acceptance", "1", "--sort", "" }, "1..64 bytes");
+    var diag: Diag = .{};
+    const c = try parse(&.{ "search", "-k", "IT", "--acceptance", "1", "--sort", "subsidy_max_limit", "--order", "desc" }, &diag);
+    switch (c) {
+        .search => |s| {
+            try std.testing.expectEqual(sorting.Field.subsidy_max_limit, s.sort_field);
+            try std.testing.expectEqualStrings("DESC", s.order);
         },
         else => return error.TestUnexpectedResult,
     }

@@ -5,6 +5,7 @@ const detail = @import("detail.zig");
 const output = @import("output.zig");
 const ratelimit = @import("ratelimit.zig");
 const sanitize = @import("sanitize.zig");
+const sorting = @import("sort.zig");
 const zipx = @import("zipx.zig");
 const timefmt = @import("timefmt.zig");
 const pdfium = @import("pdfium.zig");
@@ -115,6 +116,10 @@ pub fn runSearch(
 
     var list = try api.parseList(alloc, body);
     defer list.deinit();
+
+    // The upstream list endpoint ignores sort/order, so ordering is applied
+    // here over the complete result set (the API does not page).
+    sorting.apply(list.records, opts.sort_field, sorting.orderFromName(opts.order));
 
     if (opts.out) |path| {
         var file = try std.Io.Dir.cwd().createFile(io, path, .{ .truncate = true });
@@ -467,6 +472,10 @@ pub fn runExport(
 
     var list = try api.parseList(alloc, body);
     defer list.deinit();
+
+    // Same client-side ordering as `search`; list.jsonl and the download order
+    // follow the requested field. search.json keeps the raw response body.
+    sorting.apply(list.records, opts.search.sort_field, sorting.orderFromName(opts.search.order));
 
     const out_abs = try ensureDir(io, alloc, opts.out_dir);
     defer alloc.free(out_abs);

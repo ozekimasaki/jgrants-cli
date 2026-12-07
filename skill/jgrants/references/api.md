@@ -33,8 +33,8 @@ Response envelope (both endpoints):
 | --- | --- | --- | --- |
 | `keyword` | yes | 2–255 characters; 1 character → HTTP 400 | `--keyword` / `-k` |
 | `acceptance` | yes | `1` = currently accepting, `0` = closed | `--acceptance` |
-| `sort` | no | field name, default `acceptance_end_datetime` | `--sort` |
-| `order` | no | `ASC` / `DESC`, default `ASC` | `--order` |
+| `sort` | yes | only `acceptance_end_datetime` or `acceptance_start_datetime`; anything else (or omitting it) → HTTP 400 | `--sort` (client-side) |
+| `order` | yes | `ASC` / `DESC`, default `ASC` | `--order` (client-side) |
 | `use_purpose` | no | API value, e.g. `設備整備・IT導入をしたい` | `--use-purpose` |
 | `industry` | no | API value, e.g. `医療、福祉` | `--industry` |
 | `target_number_of_employees` | no | API value, e.g. `従業員数の制約なし` | `--employees` |
@@ -42,6 +42,8 @@ Response envelope (both endpoints):
 | `institution_name` | no | exact-ish institution name | `--institution-name` |
 
 The CLI passes filter values through unchanged; it does not validate the value vocabulary. Values must come from the API (a result record shows valid examples), never be guessed.
+
+The endpoint accepts `sort`/`order` but returns records in an arbitrary order (verified 2026-12-07: `acceptance_end_datetime&order=ASC` still starts at 2027-05-31). The CLI therefore sorts all fetched records client-side; the API request always carries `acceptance_end_datetime` unless `--sort acceptance_start_datetime` is given. Supported client-side fields: `id`, `title`, `name`, `institution_name`, `acceptance_start_datetime`, `acceptance_end_datetime`, `subsidy_max_limit`, `target_area_search`, `target_number_of_employees`. Null/empty/unparseable values sort last in both directions; ties break by `id` ascending.
 
 No pagination: one request returns every match.
 

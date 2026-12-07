@@ -17,7 +17,7 @@ Qoder 用のスキルも同梱している（`skill/jgrants/`）。
 ```sh
 export PATH="$HOME/lab/.toolchains/zig-aarch64-macos-0.17.1:$PATH"
 zig build -Doptimize=ReleaseSafe
-zig build test          # 43 tests
+zig build test          # 52 tests
 ```
 
 バイナリは `zig-out/bin/jgrants`。PATH の通った場所へ置く場合:
@@ -50,6 +50,8 @@ jgrants export --keyword DX --acceptance 1 --out-dir ./out --jobs 4 --rate 3 --r
 ```
 
 `--keyword` は 2〜255 文字（1 文字は API が 400 を返すため CLI が事前に拒否）。`--acceptance` は必須で、`1` が受付中、`0` が受付終了。
+
+`--sort`/`--order` は CLI 側のソート。一覧 API は `sort`/`order` を無視し、日時 2 種類以外のフィールドは HTTP 400 で拒否するため、CLI は全件取得後に並べ替える。指定できるのは `id` `title` `name` `institution_name` `acceptance_start_datetime` `acceptance_end_datetime` `subsidy_max_limit` `target_area_search` `target_number_of_employees`。null・空・解釈不能な値は昇順降順どちらでも末尾、同値は `id` 昇順で安定する。
 
 ### 出力形式
 

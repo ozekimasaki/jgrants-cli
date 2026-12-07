@@ -51,8 +51,14 @@ fn parse2(s: []const u8) !u32 {
     return std.fmt.parseInt(u32, s, 10) catch error.InvalidTimestamp;
 }
 
-/// Parses `YYYY-MM-DDTHH:MM:SS[.sss]Z` into Unix seconds.
-pub fn parseIsoUtc(s: []const u8) Error!i64 {
+const DateTimePrefix = struct {
+    /// Seconds since the epoch interpreted as if the wall clock were UTC.
+    ts_local: i64,
+    /// Offset of the first byte after the fractional seconds.
+    rest: usize,
+};
+
+fn parseDateTimePrefix(s: []const u8) Error!DateTimePrefix {
     if (s.len < 20) return error.InvalidTimestamp;
     if (s[4] != '-' or s[7] != '-' or s[10] != 'T' or s[13] != ':' or s[16] != ':') return error.InvalidTimestamp;
     const y = std.fmt.parseInt(i64, s[0..4], 10) catch return error.InvalidTimestamp;
@@ -67,9 +73,36 @@ pub fn parseIsoUtc(s: []const u8) Error!i64 {
         idx += 1;
         while (idx < s.len and std.ascii.isDigit(s[idx])) idx += 1;
     }
-    if (idx >= s.len or s[idx] != 'Z' or idx + 1 != s.len) return error.InvalidTimestamp;
     const days = daysFromCivil(y, mo, da);
-    return days * 86400 + @as(i64, hh) * 3600 + @as(i64, mi) * 60 + @as(i64, ss);
+    return .{
+        .ts_local = days * 86400 + @as(i64, hh) * 3600 + @as(i64, mi) * 60 + @as(i64, ss),
+        .rest = idx,
+    };
+}
+
+/// Parses `YYYY-MM-DDTHH:MM:SS[.sss]Z` into Unix seconds.
+pub fn parseIsoUtc(s: []const u8) Error!i64 {
+    const p = try parseDateTimePrefix(s);
+    if (p.rest >= s.len or s[p.rest] != 'Z' or p.rest + 1 != s.len) return error.InvalidTimestamp;
+    return p.ts_local;
+}
+
+/// Parses RFC 3339 `YYYY-MM-DDTHH:MM:SS[.fff](Z|±HH:MM)` into Unix seconds.
+/// The list endpoint returns `...Z`, while other jGrants documents use
+/// numeric offsets; ordering needs both to compare as instants.
+pub fn parseRfc3339(s: []const u8) Error!i64 {
+    const p = try parseDateTimePrefix(s);
+    if (p.rest >= s.len) return error.InvalidTimestamp;
+    const rest = s[p.rest..];
+    if (std.mem.eql(u8, rest, "Z")) return p.ts_local;
+    if (rest.len == 6 and (rest[0] == '+' or rest[0] == '-') and rest[3] == ':') {
+        const hh = parse2(rest[1..3]) catch return error.InvalidTimestamp;
+        const mm = parse2(rest[4..6]) catch return error.InvalidTimestamp;
+        if (hh > 14 or mm > 59) return error.InvalidTimestamp;
+        const offset: i64 = @as(i64, hh) * 3600 + @as(i64, mm) * 60;
+        return if (rest[0] == '-') p.ts_local + offset else p.ts_local - offset;
+    }
+    return error.InvalidTimestamp;
 }
 
 /// Formats `ts` shifted by `offset_seconds` as `YYYY-MM-DDTHH:MM:SS+HH:MM`.
@@ -125,4 +158,13 @@ test "conversion rejects garbage" {
     try std.testing.expectError(error.InvalidTimestamp, convert(a, "2026-12-17 08:00:00", 0));
     try std.testing.expectError(error.InvalidTimestamp, convert(a, "2026-13-17T08:00:00Z", 0));
     try std.testing.expect((try convert(a, null, 0)) == null);
+}
+
+test "RFC 3339 offsets compare as instants" {
+    try std.testing.expectEqual(@as(i64, 1797494400), try parseRfc3339("2026-12-17T08:00:00.000Z"));
+    try std.testing.expectEqual(@as(i64, 1797494400), try parseRfc3339("2026-12-17T17:00:00+09:00"));
+    try std.testing.expectEqual(@as(i64, 1797494400), try parseRfc3339("2026-12-17T03:00:00-05:00"));
+    try std.testing.expectError(error.InvalidTimestamp, parseRfc3339("2026-12-17T08:00:00"));
+    try std.testing.expectError(error.InvalidTimestamp, parseRfc3339("2026-12-17T08:00:00+0900"));
+    try std.testing.expectError(error.InvalidTimestamp, parseRfc3339("2026-12-17T08:00:00+15:00"));
 }
