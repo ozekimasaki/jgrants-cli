@@ -10,54 +10,63 @@ Qoder 用のスキルも同梱している（`skill/jgrants/`）。
 
 ## 必要条件
 
-- macOS 15 以降（arm64）
-- ビルドする場合: Zig 0.17.1
+- 対応プラットフォームは macOS 15 以降（arm64）のみ。同梱の PDFium がこのターゲット向けの静的ライブラリなので、他のプラットフォームではそのままはビルドできない。
+- ソースからビルドする場合: Zig 0.17.1
 - PDF のテキスト抽出は同梱の PDFium（静的ライブラリ）で行う。外部の `pdftotext` などは不要。
 
-## インストール（mise）
+## インストール
 
-mise の `ubi` バックエンドでバージョン管理する。リポジトリが private のため、インストールと更新では GitHub トークンを渡す。
+### プリビルトバイナリ（macOS arm64）
 
-```sh
-GITHUB_TOKEN=$(gh auth token) mise use -g "ubi:ozekimasaki/jgrants-cli[exe=jgrants]@0.2.0"
-jgrants --version   # 0.2.0
-```
+GitHub Releases にビルド済みバイナリを置いている。v0.2.0 のアセットは次の 2 つ:
 
-`~/.config/mise/config.toml` には次のように書かれる:
+| アセット | 内容 |
+| --- | --- |
+| `jgrants-aarch64-apple-darwin` | macOS 15 以降（arm64）のバイナリ。5,082,712 バイト |
+| `jgrants-aarch64-apple-darwin.sha256` | SHA-256 チェックサム |
 
-```toml
-[tools]
-"ubi:ozekimasaki/jgrants-cli" = { version = "0.2.0", exe = "jgrants" }
-```
-
-更新: `GITHUB_TOKEN=$(gh auth token) mise upgrade ubi:ozekimasaki/jgrants-cli`
-
-`ubi` バックエンドは mise 2027.1.0 で廃止予定で、後継は `github:ozekimasaki/jgrants-cli`（書き方は同じ `[exe=jgrants]@<version>`）。
-
-アンインストール:
+リポジトリが private のため、ダウンロードには認証済みの `gh` などが要る。macOS 以外や別アーキテクチャ向けのアセットは無く、その場合はソースからビルドする。
 
 ```sh
-mise unuse -g ubi:ozekimasaki/jgrants-cli
-mise uninstall ubi:ozekimasaki/jgrants-cli@0.2.0
+gh release download v0.2.0 --repo ozekimasaki/jgrants-cli \
+  --pattern 'jgrants-aarch64-apple-darwin*'
+shasum -a 256 jgrants-aarch64-apple-darwin
+# 81f379ab4880051fd040d58e898d6243fb918754244d94d4907b6924e3eba59c
+chmod +x jgrants-aarch64-apple-darwin
+mkdir -p ~/.local/bin
+install -m 755 jgrants-aarch64-apple-darwin ~/.local/bin/jgrants
 ```
 
-`unuse` は未使用になったインストールも prune する。設定だけ消してインストールを残すなら `--no-prune` を付ける。
+`~/.local/bin` が PATH に無ければ追加する（例: `~/.zshrc` に `export PATH="$HOME/.local/bin:$PATH"`）。`.sha256` はパスを含む形式なので、`shasum -c` ではなく上のハッシュと目視で比べる。
 
-## ソースからビルド
+### ソースからビルド
+
+Zig 0.17.1 を PATH に置いてビルドする。
 
 ```sh
-export PATH="$HOME/lab/.toolchains/zig-aarch64-macos-0.17.1:$PATH"
-zig build -Doptimize=ReleaseSafe
-zig build test          # 52 tests
+zig build -Doptimize=ReleaseSafe   # -Dstrip=true を足すと 5,082,712 バイト
+zig build test                     # 51 tests
 ```
 
-バイナリは `zig-out/bin/jgrants`。ビルドしたものを直接使う場合:
+バイナリは `zig-out/bin/jgrants`。直接動かすか、PATH の通った場所へ置く。
 
 ```sh
-zig-out/bin/jgrants --version
+./zig-out/bin/jgrants --version
+mkdir -p ~/.local/bin
+install -m 755 zig-out/bin/jgrants ~/.local/bin/jgrants
 ```
 
-ReleaseSafe のバイナリは 5,530,888 バイト、`-Dstrip=true` で 5,082,712 バイト。PDFium は静的リンクされ、実行時に `libpdfium.dylib` を要求しない（`otool -L` はシステムのフレームワークと libSystem のみ）。
+ReleaseSafe のバイナリは 5,531,832 バイト、`-Dstrip=true` で 5,082,712 バイト。PDFium は静的リンクされ、実行時に `libpdfium.dylib` を要求しない（`otool -L` はシステムのフレームワークと libSystem のみ）。
+
+## 動作確認
+
+```sh
+jgrants --version        # jgrants 0.2.0
+
+# 受付中を締切の近い順に
+jgrants search --keyword 補助金 --acceptance 1 \
+  --sort acceptance_end_datetime --order ASC --tz Asia/Tokyo -f table
+```
 
 ## 使い方
 
@@ -114,6 +123,16 @@ jgrants export --keyword DX --acceptance 1 --out-dir ./out --jobs 4 --rate 3 --r
 
 進捗は stderr、データは stdout に出す。
 
+## アンインストール
+
+置いたバイナリを消すだけでよい。状態を持つファイルは `get` / `export` の出力先にしかない。
+
+```sh
+rm ~/.local/bin/jgrants
+```
+
+mise で入れた場合は「任意: mise で管理する」の手順で外す。
+
 ## API の注意点
 
 - 検索はページングが無く、1 リクエストで全件返る。件数は募集状況で変わる（2026-12-07 時点で `補助金` は 135 件、約 1.0 秒・69 KB）。
@@ -128,6 +147,35 @@ jgrants export --keyword DX --acceptance 1 --out-dir ./out --jobs 4 --rate 3 --r
 - JSON の 1 トークンあたり 32 MiB の上限を設けている（メモリ保護のため）。これを超える詳細は `ValueTooLong` で失敗する。実測では `a0WJ200000CDXEmMAP` の本文が 66 MB、Base64 添付が 38.8 MB あり、この ID は取得できない。
 - `export` のレートは 2〜4 req/s（既定 3）。バックオフと `Retry-After` に対応する。
 - PDF のテキスト抽出は同梱の PDFium（静的リンク）で行う。画像 PDF・スキャン PDF にはテキスト層が無いため抽出できず、`本文なし（画像PDF）` と明示して要約しない。Excel・Word などはそのまま保存する。
+
+## 任意: mise で管理する
+
+mise でバージョンを固定したい場合の任意手順。`ubi` バックエンドを使う。リポジトリが private なため、インストールと更新では GitHub トークン（`GITHUB_TOKEN`）を渡す。
+
+```sh
+GITHUB_TOKEN=$(gh auth token) mise use -g "ubi:ozekimasaki/jgrants-cli[exe=jgrants]@0.2.0"
+jgrants --version   # 0.2.0
+```
+
+`~/.config/mise/config.toml` には次のように書かれる:
+
+```toml
+[tools]
+"ubi:ozekimasaki/jgrants-cli" = { version = "0.2.0", exe = "jgrants" }
+```
+
+更新: `GITHUB_TOKEN=$(gh auth token) mise upgrade ubi:ozekimasaki/jgrants-cli`
+
+`ubi` バックエンドは mise 2027.1.0 で廃止予定で、後継は `github:ozekimasaki/jgrants-cli`（書き方は同じ `[exe=jgrants]@<version>`）。
+
+アンインストール:
+
+```sh
+mise unuse -g ubi:ozekimasaki/jgrants-cli
+mise uninstall ubi:ozekimasaki/jgrants-cli@0.2.0
+```
+
+`unuse` は未使用になったインストールも prune する。設定だけ消してインストールを残すなら `--no-prune` を付ける。
 
 ## Qoder スキル
 
