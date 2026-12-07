@@ -133,3 +133,5 @@ vendor/pdfium/    静的 libpdfium.a、ライセンス、出所の記録
 このリポジトリ自体のライセンスは定めていない。
 
 同梱する PDFium は BSD-3-Clause（Copyright 2014 The PDFium Authors）。全文は `vendor/pdfium/LICENSE`、依存コンポーネント（ICU、freetype、harfbuzz、libjpeg-turbo、libpng、OpenJPEG、lcms、zlib など）のライセンスは `vendor/pdfium/licenses/`、帰属の要約は `vendor/pdfium/NOTICE` に置く。静的アーカイブの出所・ビルド条件・ハッシュは `vendor/pdfium/README.md` に記録している。
+
+public にする場合は、libviprs-dep の配布アーカイブではなく upstream の PDFium から自前で static ビルドしたものに切り替える。
